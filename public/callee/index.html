@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Callee — Live Interpreter Demo</title>
+    <link rel="stylesheet" href="/shared/styles.css" />
+  </head>
+  <body data-role="callee">
+    <div class="container">
+      <span class="badge callee">Callee App</span>
+      <h1>Join the translated call</h1>
+      <p class="subtitle">
+        Enter the same room ID the caller used. When both sides are connected, speak in any
+        supported language — Azure Live Interpreter auto-detects it and translates for your partner.
+      </p>
+
+      <div class="card">
+        <h2>Call setup</h2>
+        <div class="grid two-col">
+          <div>
+            <label for="roomId">Room ID</label>
+            <input id="roomId" type="text" placeholder="e.g. demo-room-1" />
+          </div>
+          <div>
+            <label for="myLanguage">Your spoken language (for reference)</label>
+            <select id="myLanguage"></select>
+          </div>
+          <div>
+            <label for="partnerLanguage">Language partner hears</label>
+            <select id="partnerLanguage"></select>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="joinBtn" class="primary">Join room</button>
+          <button id="leaveBtn" class="danger">Leave</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Status</h2>
+        <div class="status-row">
+          <span id="callStatus"><span class="status-dot"></span>Not connected</span>
+          <span id="interpreterStatus"><span class="status-dot"></span>Idle</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Activity log</h2>
+        <div id="log" class="log"></div>
+      </div>
+
+      <p class="hint">
+        Tip: use headphones on both sides to avoid the microphone picking up translated audio from speakers.
+      </p>
+
+      <div class="links">
+        Other side: <a href="/caller/">Caller app</a>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/microsoft-cognitiveservices-speech-sdk@1.42.0/distrib/browser/microsoft.cognitiveservices.speech.sdk.bundle-min.js"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <script type="module" src="/shared/app.js"></script>
+  </body>
+</html>
