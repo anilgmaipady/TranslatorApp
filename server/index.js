@@ -1,143 +1,75 @@
 import "dotenv/config";
-import express from "express";
-import { createServer } from "http";
+import { createServer as createHttpServer } from "http";
+import { createServer as createHttpsServer } from "https";
 import { Server } from "socket.io";
-import path from "path";
-import { fileURLToPath } from "url";
+import { loadTlsCredentials } from "./tls.js";
+import { resolveSpeechConfig, buildConfigError } from "./speech-config.js";
+import { createApp, attachSocketHandlers, attachDebugRoutes } from "./create-app.js";
+import { issueAzureToken } from "./issue-azure-token.js";
+import { RoomStore } from "./room-store.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT || 3000);
+const HTTPS_PORT = Number(process.env.HTTPS_PORT || 3443);
 
 const SPEECH_KEY = process.env.SPEECH_KEY;
 const SPEECH_REGION = process.env.SPEECH_REGION || "eastus";
-const SPEECH_RESOURCE_NAME = process.env.SPEECH_RESOURCE_NAME;
+const SPEECH_RESOURCE_NAME = process.env.SPEECH_RESOURCE_NAME?.trim() || "";
 const USE_PERSONAL_VOICE = process.env.USE_PERSONAL_VOICE === "true";
 
-const app = express();
-const httpServer = createServer(app);
-const io = new Server(httpServer, { cors: { origin: "*" } });
+const speechConfig = resolveSpeechConfig({
+  speechKey: SPEECH_KEY,
+  speechRegion: SPEECH_REGION,
+  speechResourceName: SPEECH_RESOURCE_NAME,
+});
+const CONFIG_ERROR = buildConfigError(speechConfig);
 
-app.use(express.json());
-app.use(express.static(path.join(__dirname, "../public")));
-
-app.get("/", (_req, res) => {
-  res.redirect("/caller/");
+const app = createApp({
+  speechKey: SPEECH_KEY,
+  speechRegion: SPEECH_REGION,
+  usePersonalVoice: USE_PERSONAL_VOICE,
+  httpsPort: HTTPS_PORT,
+  speechConfig,
+  configError: CONFIG_ERROR,
+  issueToken: SPEECH_KEY
+    ? () => issueAzureToken(SPEECH_KEY, SPEECH_REGION)
+    : null,
 });
 
-app.get("/api/health", (_req, res) => {
-  res.json({
-    ok: Boolean(SPEECH_KEY && SPEECH_RESOURCE_NAME),
-    region: SPEECH_REGION,
-    usePersonalVoice: USE_PERSONAL_VOICE,
-  });
-});
+const roomStore = new RoomStore();
+attachDebugRoutes(app, roomStore);
 
-app.get("/api/config", (_req, res) => {
-  if (!SPEECH_KEY || !SPEECH_RESOURCE_NAME) {
-    return res.status(500).json({
-      error: "Missing SPEECH_KEY or SPEECH_RESOURCE_NAME in server .env",
-    });
-  }
-
-  res.json({
-    region: SPEECH_REGION,
-    resourceName: SPEECH_RESOURCE_NAME,
-    usePersonalVoice: USE_PERSONAL_VOICE,
-    v2Endpoint: `wss://${SPEECH_RESOURCE_NAME}.cognitiveservices.azure.com/stt/speech/universal/v2`,
-  });
-});
-
-app.get("/api/token", async (_req, res) => {
-  if (!SPEECH_KEY) {
-    return res.status(500).json({ error: "SPEECH_KEY is not configured" });
-  }
-
-  try {
-    const response = await fetch(
-      `https://${SPEECH_REGION}.api.cognitive.microsoft.com/sts/v1.0/issueToken`,
-      {
-        method: "POST",
-        headers: {
-          "Ocp-Apim-Subscription-Key": SPEECH_KEY,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-      }
-    );
-
-    if (!response.ok) {
-      const body = await response.text();
-      return res.status(response.status).json({ error: body });
-    }
-
-    const token = await response.text();
-    res.json({ token, region: SPEECH_REGION, expiresIn: 600 });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-const rooms = new Map();
-
-io.on("connection", (socket) => {
-  socket.on("join-room", ({ roomId, role }) => {
-    if (!roomId || !role) return;
-
-    socket.join(roomId);
-    socket.data.roomId = roomId;
-    socket.data.role = role;
-
-    if (!rooms.has(roomId)) {
-      rooms.set(roomId, { caller: null, callee: null });
-    }
-
-    const room = rooms.get(roomId);
-    room[role] = socket.id;
-
-    socket.to(roomId).emit("peer-joined", { role, socketId: socket.id });
-    io.to(roomId).emit("room-status", {
-      callerConnected: Boolean(room.caller),
-      calleeConnected: Boolean(room.callee),
-    });
-  });
-
-  socket.on("webrtc-offer", ({ roomId, offer }) => {
-    socket.to(roomId).emit("webrtc-offer", { offer, from: socket.data.role });
-  });
-
-  socket.on("webrtc-answer", ({ roomId, answer }) => {
-    socket.to(roomId).emit("webrtc-answer", { answer, from: socket.data.role });
-  });
-
-  socket.on("webrtc-ice", ({ roomId, candidate }) => {
-    socket.to(roomId).emit("webrtc-ice", { candidate, from: socket.data.role });
-  });
-
-  socket.on("disconnect", () => {
-    const { roomId, role } = socket.data;
-    if (!roomId || !role) return;
-
-    const room = rooms.get(roomId);
-    if (room) {
-      room[role] = null;
-      if (!room.caller && !room.callee) {
-        rooms.delete(roomId);
-      } else {
-        io.to(roomId).emit("room-status", {
-          callerConnected: Boolean(room.caller),
-          calleeConnected: Boolean(room.callee),
-        });
-        socket.to(roomId).emit("peer-left", { role });
-      }
-    }
-  });
-});
+const httpServer = createHttpServer(app);
+const io = new Server({ cors: { origin: "*" } });
+io.attach(httpServer);
+attachSocketHandlers(io, roomStore);
 
 httpServer.listen(PORT, () => {
-  console.log(`Azure Live Interpreter demo running at http://localhost:${PORT}`);
-  console.log(`  Caller app: http://localhost:${PORT}/caller/`);
-  console.log(`  Callee app: http://localhost:${PORT}/callee/`);
-
-  if (!SPEECH_KEY || !SPEECH_RESOURCE_NAME) {
-    console.warn("\nWarning: Copy .env.example to .env and set SPEECH_KEY + SPEECH_RESOURCE_NAME\n");
-  }
+  console.log(`HTTP  http://localhost:${PORT}/caller/`);
+  console.log(`Debug API http://localhost:${PORT}/api/debug/pipeline`);
+  console.log(`Activity logs http://localhost:${PORT}/api/debug/logs  (saved under logs/)`);
 });
+
+let tlsCredentials;
+try {
+  tlsCredentials = loadTlsCredentials();
+} catch (err) {
+  console.warn("HTTPS disabled:", err.message);
+}
+
+if (tlsCredentials) {
+  const httpsServer = createHttpsServer(tlsCredentials, app);
+  io.attach(httpsServer);
+  httpsServer.listen(HTTPS_PORT, () => {
+    console.log(`HTTPS https://localhost:${HTTPS_PORT}/caller/  ← recommended for microphone`);
+    console.log(`      Use the SAME protocol (http or https) in BOTH tabs.`);
+  });
+}
+
+if (CONFIG_ERROR) {
+  console.warn("\nWarning: Fix .env before using Live Interpreter:");
+  console.warn(`  - ${CONFIG_ERROR.error}`);
+  if (CONFIG_ERROR.hint) console.warn(`  - ${CONFIG_ERROR.hint}`);
+} else if (speechConfig.v2Endpoint) {
+  console.log(`\nSpeech region: ${SPEECH_REGION}`);
+  console.log(`v2 endpoint: ${speechConfig.v2Endpoint}`);
+}

@@ -12,22 +12,27 @@
       <h1>Join the translated call</h1>
       <p class="subtitle">
         Enter the same room ID the caller used. When both sides are connected, speak in any
-        supported language — Azure Live Interpreter auto-detects it and translates for your partner.
+        supported language — Azure translates your speech and sends it to your partner on a
+        <strong>WebRTC audio track</strong> (Opus/RTP).
       </p>
 
       <div class="card">
-        <h2>Call setup</h2>
+        <h2>Speak &amp; listen</h2>
+        <p class="card-intro">
+          Both sides speak into the mic and hear the partner's translated voice. Each app handles
+          one direction — set <strong>Partner hears</strong> to the language the other person understands.
+        </p>
         <div class="grid two-col">
           <div>
             <label for="roomId">Room ID</label>
             <input id="roomId" type="text" placeholder="e.g. demo-room-1" />
           </div>
           <div>
-            <label for="myLanguage">Your spoken language (for reference)</label>
+            <label for="myLanguage">Your language (reference)</label>
             <select id="myLanguage"></select>
           </div>
           <div>
-            <label for="partnerLanguage">Language partner hears</label>
+            <label for="partnerLanguage">Partner hears (when you speak)</label>
             <select id="partnerLanguage"></select>
           </div>
         </div>
@@ -37,12 +42,73 @@
         </div>
       </div>
 
+      <div id="peerBanner" class="peer-banner" hidden></div>
+      <div id="micHelp" class="peer-banner" hidden></div>
+
       <div class="card">
         <h2>Status</h2>
-        <div class="status-row">
-          <span id="callStatus"><span class="status-dot"></span>Not connected</span>
-          <span id="interpreterStatus"><span class="status-dot"></span>Idle</span>
+        <div class="status-grid">
+          <div class="status-item">
+            <span class="status-label">Call</span>
+            <span id="callStatus"><span class="status-dot"></span>Not connected</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Speak (mic → Azure → partner)</span>
+            <span id="speakStatus"><span class="status-dot"></span>Not speaking</span>
+          </div>
+          <div class="status-item">
+            <span class="status-label">Listen (partner → Azure → you)</span>
+            <span id="listenStatus"><span class="status-dot"></span>Not listening</span>
+          </div>
         </div>
+      </div>
+
+      <div class="card">
+        <h2>Audio levels</h2>
+        <div class="audio-meters">
+          <div class="meter">
+            <div class="meter-icon" aria-hidden="true">🎤</div>
+            <div class="meter-body">
+              <div class="meter-bar mic" id="micMeterBar">
+                <div class="meter-fill" id="micMeterFill"></div>
+              </div>
+              <span class="meter-label" id="micMeterLabel">Mic idle</span>
+            </div>
+          </div>
+          <div class="meter">
+            <div class="meter-icon" aria-hidden="true">🔊</div>
+            <div class="meter-body">
+              <div class="meter-bar speaker" id="speakerMeterBar">
+                <div class="meter-fill" id="speakerMeterFill"></div>
+              </div>
+              <span class="meter-label" id="speakerMeterLabel">Speaker idle</span>
+            </div>
+          </div>
+        </div>
+        <div class="meter-actions">
+          <button type="button" id="muteMicBtn" class="secondary mic-mute-btn" aria-pressed="false" disabled>
+            Mute microphone
+          </button>
+        </div>
+        <p class="audio-stats" id="audioStats">Sent to partner: 0.0 KB · Received: 0.0 KB · WebRTC voice connecting</p>
+      </div>
+
+      <div class="card" id="debugPanel" hidden>
+        <h2>Pipeline debug</h2>
+        <p class="card-intro">
+          Live counters for each hop: mic → Azure → WebRTC → partner. Add
+          <code>?debug=1</code> for extra console logs. Server logs:
+          <code>/api/debug/pipeline</code> and activity log files at
+          <code>/api/debug/logs</code>
+        </p>
+        <p id="debugDiagnosis" class="debug-diagnosis">Join a room to start tracing.</p>
+        <table class="debug-table">
+          <thead>
+            <tr><th>Stage</th><th>Total</th><th>Last activity</th></tr>
+          </thead>
+          <tbody id="debugCounters"></tbody>
+        </table>
+        <div id="debugEvents" class="debug-events"></div>
       </div>
 
       <div class="card">
@@ -51,7 +117,8 @@
       </div>
 
       <p class="hint">
-        Tip: use headphones on both sides to avoid the microphone picking up translated audio from speakers.
+        Tip: use headphones on both sides. Echo guard pauses your mic while partner audio plays,
+        but loud speakers can still cause feedback loops.
       </p>
 
       <div class="links">
@@ -59,7 +126,7 @@
       </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/microsoft-cognitiveservices-speech-sdk@1.42.0/distrib/browser/microsoft.cognitiveservices.speech.sdk.bundle-min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/microsoft-cognitiveservices-speech-sdk@1.50.0/distrib/browser/microsoft.cognitiveservices.speech.sdk.bundle-min.js"></script>
     <script src="/socket.io/socket.io.js"></script>
     <script type="module" src="/shared/app.js"></script>
   </body>

@@ -5,7 +5,12 @@
   "type": "module",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:live": "E2E_LIVE_AZURE=1 playwright test tests/e2e/two-party-live-azure.spec.js",
+    "test:all": "vitest run && playwright test"
   },
   "engines": {
     "node": ">=18"
@@ -14,5 +19,12 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "happy-dom": "^17.4.4",
+    "socket.io-client": "^4.8.1",
+    "supertest": "^7.1.0",
+    "vitest": "^3.1.1"
   }
 }

@@ -1,2 +1,6 @@
 .env
 node_modules/
+server/certs/
+logs/
+test-results/
+tests/e2e/fixtures/test-speech-en.aiff
